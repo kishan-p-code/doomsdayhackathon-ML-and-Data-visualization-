@@ -2,6 +2,7 @@ import base64
 import csv
 import io
 import json
+import os
 import random
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -148,6 +149,15 @@ class MalariaHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def do_HEAD(self):
+        parsed = urlparse(self.path)
+        if parsed.path in ("/", "/predict.html", "/index.html"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+        else:
+            self.send_error(404, "Not found")
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path in ("/", "/predict.html"):
@@ -159,7 +169,11 @@ class MalariaHandler(BaseHTTPRequestHandler):
             cls = qs.get("class", ["Parasitized"])[0]
             if cls not in ("Parasitized", "Uninfected"):
                 cls = "Parasitized"
-            imgs = [p for p in (CELL_DIR / cls).iterdir() if p.suffix.lower() == ".png"]
+            folder = CELL_DIR / cls
+            imgs = [p for p in folder.iterdir() if p.suffix.lower() == ".png"] if folder.exists() else []
+            if not imgs:
+                self._send_json({"error": f"No sample images found in {folder}"}, status=404)
+                return
             chosen = random.choice(imgs)
             b64 = base64.b64encode(chosen.read_bytes()).decode("ascii")
             self._send_json({"filename": chosen.name, "true_class": cls, "image_base64": b64})
@@ -204,7 +218,8 @@ class MalariaHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    host, port = "127.0.0.1", 8000
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "8000"))
     print(f"Malaria Predictor Web App running at http://{host}:{port} (Ctrl+C to stop)")
     server = ThreadingHTTPServer((host, port), MalariaHandler)
     try:
