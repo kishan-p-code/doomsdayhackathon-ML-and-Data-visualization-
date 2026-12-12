@@ -1,0 +1,13 @@
+feature
+dark_spot_ratio
+hsv_std_s
+log_purple_chromatin
+hsv_std_v
+std_b
+std_r
+hsv_mean_s
+mean_g
+green_minus_blue
+grad_energy
+mean_r
+mean_b
