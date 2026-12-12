@@ -264,18 +264,6 @@
           <button onclick="loadSample('Uninfected')">Try Sample Uninfected</button>
           <button class="primary" onclick="runPredict()">Analyze Image</button>
         </div>
-
-        <div class="slider-box">
-          <div class="slider-head">
-            <span>Decision Threshold</span>
-            <span id="threshVal">0.50</span>
-          </div>
-          <input id="threshSlider" type="range" min="0.20" max="0.80" step="0.05" value="0.50" oninput="updateThresh(this.value)" />
-          <div class="preset-note">
-            Standard: <code>0.50</code> &bull;
-            <a href="#" onclick="setThresh(0.35); return false;" style="color: var(--accent); font-weight: 600;">Screening Sensitivity Mode (0.35)</a>
-          </div>
-        </div>
       </div>
 
       <div class="card">
