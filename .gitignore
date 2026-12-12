@@ -1,5 +1,5 @@
 # Un-ignore the folder first, then whitelist the subfolders
-!cell_images/
-!cell_images/Parasitized/
-!cell_images/Uninfected/
+cell_images/
+cell_images/Parasitized/
+cell_images/Uninfected/
 doomsday/
