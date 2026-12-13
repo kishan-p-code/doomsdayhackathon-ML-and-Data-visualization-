@@ -3,12 +3,13 @@ import csv
 import io
 import json
 import os
+import pickle
 import random
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import joblib
 import numpy as np
 import sklearn
 from PIL import Image
@@ -19,17 +20,21 @@ from sklearn.pipeline import Pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
 ART_DIR = BASE_DIR / "notebooks" / "artifacts"
-MODEL_PATH = ART_DIR / "malaria_model.joblib"
+PKL_PATH = BASE_DIR / "malaria_model.pkl"
 CELL_DIR = BASE_DIR / "cell_images"
 
 
 def load_or_train_model():
-    meta_path = ART_DIR / "malaria_model_meta.json"
-    if MODEL_PATH.exists() and meta_path.exists():
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if meta.get("sklearn_version") == sklearn.__version__:
-            bundle = joblib.load(MODEL_PATH)
-            return bundle["model"], bundle["features"]
+    if PKL_PATH.exists():
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                with open(PKL_PATH, "rb") as f:
+                    bundle = pickle.load(f)
+            if bundle.get("sklearn_version") == sklearn.__version__:
+                return bundle["model"], bundle["features"]
+        except Exception:
+            pass
 
     with open(ART_DIR / "selected_features.csv", encoding="utf-8") as f:
         selected = [row["feature"] for row in csv.DictReader(f)]
@@ -217,11 +222,16 @@ class MalariaHandler(BaseHTTPRequestHandler):
             self._send_json({"error": str(exc)}, status=400)
 
 
+class ReusableHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+
 if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8000"))
-    print(f"Malaria Predictor Web App running at http://{host}:{port} (Ctrl+C to stop)")
-    server = ThreadingHTTPServer((host, port), MalariaHandler)
+    display_host = "127.0.0.1" if host == "0.0.0.0" else host
+    print(f"Malaria Predictor Web App listening on {host}:{port} -> Open http://{display_host}:{port} (Ctrl+C to stop)", flush=True)
+    server = ReusableHTTPServer((host, port), MalariaHandler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

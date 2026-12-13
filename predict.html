@@ -297,20 +297,20 @@
       </div>
     </div>
 
-    <div class="disclaimer">
-      <strong>Research Prototype Only:</strong> Not a clinically validated medical diagnostic tool. Do not use for patient diagnosis or treatment decisions.
-    </div>
+  
   </main>
 
   <script>
     let currentImageB64 = null;
 
     function updateThresh(val) {
-      document.getElementById('threshVal').textContent = parseFloat(val).toFixed(2);
+      const lbl = document.getElementById('threshVal');
+      if (lbl) lbl.textContent = parseFloat(val).toFixed(2);
       if (currentImageB64) runPredict();
     }
     function setThresh(val) {
-      document.getElementById('threshSlider').value = val;
+      const slider = document.getElementById('threshSlider');
+      if (slider) slider.value = val;
       updateThresh(val);
     }
 
@@ -337,11 +337,23 @@
     }
 
     async function loadSample(cls) {
-      const res = await fetch('/sample?class=' + encodeURIComponent(cls));
-      const data = await res.json();
-      currentImageB64 = 'data:image/png;base64,' + data.image_base64;
-      showOriginal(currentImageB64, `Sample (${data.true_class}): ${data.filename}`);
-      runPredict();
+      const banner = document.getElementById('resultBanner');
+      banner.className = 'result-banner';
+      document.getElementById('resTitle').textContent = 'Loading sample...';
+      document.getElementById('resSub').textContent = 'Fetching a real cell image and running prediction.';
+      try {
+        const res = await fetch('/sample?class=' + encodeURIComponent(cls));
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || ('HTTP ' + res.status));
+        }
+        currentImageB64 = 'data:image/png;base64,' + data.image_base64;
+        showOriginal(currentImageB64, `Sample (${data.true_class}): ${data.filename}`);
+        await runPredict();
+      } catch (err) {
+        document.getElementById('resTitle').textContent = 'Sample load failed';
+        document.getElementById('resSub').textContent = err.message || String(err);
+      }
     }
 
     function showOriginal(src, caption) {
@@ -353,42 +365,60 @@
     }
 
     async function runPredict() {
-      if (!currentImageB64) return;
-      const threshold = parseFloat(document.getElementById('threshSlider').value);
-      const res = await fetch('/predict', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image_base64: currentImageB64, threshold })
-      });
-      const out = await res.json();
-      if (out.error) {
-        alert('Prediction error: ' + out.error);
+      if (!currentImageB64) {
+        document.getElementById('resTitle').textContent = 'No image selected';
+        document.getElementById('resSub').textContent = 'Please upload an image or click a sample button first.';
         return;
       }
-
-      const ov = document.getElementById('ovImg');
-      ov.src = 'data:image/png;base64,' + out.overlay_base64;
-      ov.style.display = 'block';
-      document.getElementById('ovPlaceholder').style.display = 'none';
-
       const banner = document.getElementById('resultBanner');
-      banner.className = 'result-banner ' + out.predicted_class.toLowerCase();
-      document.getElementById('resTitle').textContent = 'Prediction: ' + out.predicted_class;
-      const pct = (out.probability_parasitized * 100).toFixed(1);
-      document.getElementById('resSub').textContent =
-        `Parasitized probability: ${pct}% (threshold: ${out.threshold.toFixed(2)})`;
+      banner.className = 'result-banner';
+      document.getElementById('resTitle').textContent = 'Analyzing image...';
+      document.getElementById('resSub').textContent = 'Extracting Giemsa features and running HistGradientBoosting.';
 
-      const bar = document.getElementById('probBar');
-      bar.style.width = pct + '%';
-      bar.style.background = out.predicted_class === 'Parasitized' ? '#b91c1c' : '#0f766e';
+      const slider = document.getElementById('threshSlider');
+      const threshold = slider ? parseFloat(slider.value) : 0.50;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const res = await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image_base64: currentImageB64, threshold }),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        const out = await res.json();
+        if (!res.ok || out.error) {
+          throw new Error(out.error || ('HTTP ' + res.status));
+        }
 
-      const h = out.highlights;
-      document.getElementById('m_hsv').textContent = h.hsv_std_s;
-      document.getElementById('m_dark').textContent = h.dark_spot_ratio;
-      document.getElementById('m_purple').textContent = h.purple_chromatin_ratio;
-      document.getElementById('m_grad').textContent = h.grad_energy;
-      document.getElementById('m_mg').textContent = h.mean_g;
-      document.getElementById('m_dim').textContent = h.dimensions;
+        const ov = document.getElementById('ovImg');
+        ov.src = 'data:image/png;base64,' + out.overlay_base64;
+        ov.style.display = 'block';
+        document.getElementById('ovPlaceholder').style.display = 'none';
+
+        banner.className = 'result-banner ' + out.predicted_class.toLowerCase();
+        document.getElementById('resTitle').textContent = 'Prediction: ' + out.predicted_class;
+        const pct = (out.probability_parasitized * 100).toFixed(1);
+        document.getElementById('resSub').textContent =
+          `Parasitized probability: ${pct}% (threshold: ${out.threshold.toFixed(2)})`;
+
+        const bar = document.getElementById('probBar');
+        bar.style.width = pct + '%';
+        bar.style.background = out.predicted_class === 'Parasitized' ? '#b91c1c' : '#0f766e';
+
+        const h = out.highlights;
+        document.getElementById('m_hsv').textContent = h.hsv_std_s;
+        document.getElementById('m_dark').textContent = h.dark_spot_ratio;
+        document.getElementById('m_purple').textContent = h.purple_chromatin_ratio;
+        document.getElementById('m_grad').textContent = h.grad_energy;
+        document.getElementById('m_mg').textContent = h.mean_g;
+        document.getElementById('m_dim').textContent = h.dimensions;
+      } catch (err) {
+        banner.className = 'result-banner parasitized';
+        document.getElementById('resTitle').textContent = 'Prediction failed';
+        document.getElementById('resSub').textContent = err.message || String(err);
+      }
     }
   </script>
 </body>
